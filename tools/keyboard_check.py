@@ -3,6 +3,21 @@ def adb(*ops):
  return sp.check_output(['adb',*map(str,ops)],timeout=20)
 def shell(*ops):
  return adb('shell',*ops).decode()
+def tool(index, parts=6):
+ # Find the first teal key in the keyboard below the activity on the 320dp test screen.
+ data=adb('exec-out','screencap')
+ import struct
+ w,h=struct.unpack_from('<II',data)
+ pix=data[-w*h*4:]
+ for y in range(int(h*.32),int(h*.80)):
+  line=pix[4*y*w:4*(y+1)*w]
+  hits=sum(1 for r,g,b in zip(line[0::4],line[1::4],line[2::4]) if r<32 and 110<=g<=147 and 99<=b<=139)
+  if hits>w*.09:
+   print('toolbar',index,y)
+   shell('input','tap',int((index+.5)*w/parts),y+30)
+   time.sleep(.7)
+   return
+ raise AssertionError('keyboard toolbar missing')
 def click(word):
  for i in range(3):
   xml=adb('exec-out','uiautomator','dump','/dev/tty').decode()
@@ -30,15 +45,17 @@ time.sleep(1)
 shot('home')
 click('点这里')
 shot('keyboard')
-click('语音')
+tool(4)
 time.sleep(1)
 shot('voice')
-click('完成')
+tool(2,4)
 time.sleep(2)
-click('手写')
+tool(2)
 shot('ink')
-click('收起')
+tool(5)
 shot('hidden')
+shell('input','swipe',310,740,310,470,350)
+time.sleep(.6)
 click('运行日记')
 shot('diary')
 click('复制全部')

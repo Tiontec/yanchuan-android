@@ -17,7 +17,7 @@ android {
    debuggable false
   }
  }
- packagingOptions { jniLibs { useLegacyPackaging true } }
+ packagingOptions { jniLibs { useLegacyPackaging true; excludes += ['lib/x86/*'] } }
 }
 dependencies {
  implementation files('libs/sherpa.aar')
