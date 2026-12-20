@@ -1,0 +1,11 @@
+言川输入法 1.0
+Local ASR: k2-fsa/sherpa-onnx 1.12.20, icefall Zipformer zh-14M and en-20M, Apache 2.0.
+https://github.com/k2-fsa/sherpa-onnx
+Handwriting line recognition: PaddlePaddle/PaddleOCR PP-OCRv5 Mobile Rec, converted by RapidAI/RapidOCR, Apache 2.0.
+https://github.com/PaddlePaddle/PaddleOCR
+https://github.com/RapidAI/RapidOCR
+ONNX Runtime mobile: Microsoft, MIT. Kotlin, OkHttp, Okio: Apache 2.0.
+Optional multilingual pack: Alibaba Group / FunAudioLLM SenseVoiceSmall, converted by k2-fsa/sherpa-onnx. See SenseVoice-license.txt.
+https://github.com/FunAudioLLM/SenseVoice
+Stroke data derived from skishore/makemeahanzi graphics.txt (Arphic Public License).
+Dictionary derived from jieba and pypinyin (MIT).

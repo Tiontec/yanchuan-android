@@ -5,3 +5,6 @@ local.properties
 *.jks
 *.keystore
 *.apk
+app/libs/
+app/src/main/assets/models/
+app/src/androidTest/assets/

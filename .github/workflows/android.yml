@@ -1,6 +1,6 @@
 name: 言川 安卓自动打包
 on:
-  push: { branches: [main, master], paths-ignore: ['**.md'] }
+  push: { branches: [main, master, integration], paths-ignore: ['**.md'] }
   workflow_dispatch:
 permissions: { contents: read }
 concurrency: yanchuan-android-publish
@@ -9,16 +9,38 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
-      - name: 打包 APK
-        run: gradle --no-daemon assembleDebug
+      - name: 下载并校验内置语音和手写模型
+        run: |
+          tools/assets.sh
+          mkdir -p app/src/androidTest/assets
+          cp build/samples/*.wav app/src/androidTest/assets/
+      - name: 构建安装包和设备测试
+        run: gradle --no-daemon assembleDebug assembleDebugAndroidTest assembleRelease
+      - name: 启用模拟器加速
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: 真机接口模拟测试
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 31
+          arch: x86_64
+          disable-animations: true
+          script: bash tools/device.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-screens
+          path: build/*.png
       - uses: actions/upload-artifact@v4
         with:
           name: Yanchuan-Android-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/release/*.apk
 
   publish:
     if: github.ref == 'refs/heads/main'
@@ -30,15 +52,28 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Yanchuan-Android-apk
+      - uses: actions/checkout@v4
+        with:
+          path: source
+          persist-credentials: false
+      - name: 发布可选离线增强包
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view voice-v1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            cd source
+            bash tools/pack.sh
+            gh release create voice-v1 SenseVoice.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "可选 · SenseVoiceSmall 增强包" --notes "阿里巴巴 FunAudioLLM SenseVoiceSmall，k2-fsa/sherpa-onnx 量化转换。包含模型许可。可在言川首页直接导入 ZIP。"
+          fi
       - name: 发布言川测试版
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mv app-debug.apk Yanchuan.apk
+          mv app-release.apk Yanchuan.apk
           tag="android-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
           gh release create "$tag" Yanchuan.apk --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --latest --title "言川输入法 · 安卓测试版 $tag" \
-            --notes "下载 Yanchuan.apk 直接安装。调试签名可能变化，覆盖安装失败时请先备份常用短语再卸载旧版。"
+            --notes "内置中英离线听写、整行手写、收起键盘与运行日记。下载 Yanchuan.apk 直接安装。调试签名可能变化，覆盖安装失败时请先备份常用短语再卸载旧版。"
       - name: 匿名下载并逐字节校验
         run: |
           for attempt in {1..8}; do
