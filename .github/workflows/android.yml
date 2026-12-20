@@ -2,6 +2,8 @@ name: 言川 安卓自动打包
 on:
   push: { branches: [main, master], paths-ignore: ['**.md'] }
   workflow_dispatch:
+permissions: { contents: read }
+concurrency: yanchuan-android-publish
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -18,3 +20,31 @@ jobs:
           name: Yanchuan-Android-apk
           path: app/build/outputs/apk/debug/*.apk
 
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Yanchuan-Android-apk
+      - name: 发布言川测试版
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mv app-debug.apk Yanchuan.apk
+          tag="android-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" Yanchuan.apk --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --latest --title "言川输入法 · 安卓测试版 $tag" \
+            --notes "下载 Yanchuan.apk 直接安装。调试签名可能变化，覆盖安装失败时请先备份常用短语再卸载旧版。"
+      - name: 匿名下载并逐字节校验
+        run: |
+          for attempt in {1..8}; do
+            if curl -fsSL --max-time 45 "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/Yanchuan.apk" -o downloaded.apk && cmp Yanchuan.apk downloaded.apk; then
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
