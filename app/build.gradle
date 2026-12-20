@@ -17,6 +17,7 @@ android {
    debuggable false
   }
  }
+ androidResources { noCompress += ['onnx'] }
  packagingOptions { jniLibs { useLegacyPackaging true; excludes += ['lib/x86/*'] } }
 }
 dependencies {
