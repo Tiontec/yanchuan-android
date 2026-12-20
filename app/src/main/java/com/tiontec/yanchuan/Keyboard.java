@@ -34,7 +34,37 @@ public class Keyboard extends InputMethodService {
       };
   TextView meterView;
   int taps;
+  final ArrayDeque<String> clips = new ArrayDeque<>();
+  final Runnable clearClips = clips::clear;
   boolean hold;
+  final Runnable preheat =
+      () -> {
+        if (secure
+            || this.voice != null
+            || mode == 4
+            || opt("disableSpeech") == 1
+            || opt("warm") == 1
+            || speech.isShutdown()) return;
+        if (checkSelfPermission("android.permission.RECORD_AUDIO") != 0) return;
+        android.app.ActivityManager.MemoryInfo info = new android.app.ActivityManager.MemoryInfo();
+        getSystemService(android.app.ActivityManager.class).getMemoryInfo(info);
+        if (info.lowMemory || info.availMem < info.threshold + 180L * 1024 * 1024) return;
+        int language = opt("language");
+        this.ui.removeCallbacks(unload);
+        speech.execute(
+            () -> {
+              try {
+                if (models.selected != language) {
+                  long start = SystemClock.elapsedRealtime();
+                  models.load(this, language);
+                  Diary.log("后台预热完成 " + (SystemClock.elapsedRealtime() - start) + "ms");
+                }
+              } catch (Exception | LinkageError e) {
+                Diary.error("预热", e);
+              }
+            });
+        this.ui.postDelayed(unload, 16000);
+      };
 
   void releaseLater() {
     ui.removeCallbacks(unload);
@@ -104,6 +134,7 @@ public class Keyboard extends InputMethodService {
     if (!secure && mode == 0 && opt("startup") != 0) mode = opt("startup") == 1 ? 3 : 4;
     if (!secure) Diary.log("键盘展开 " + getResources().getConfiguration().screenWidthDp + "dp");
     layout();
+    if (!secure) ui.postDelayed(preheat, 180);
   }
 
   public void onFinishInputView(boolean finishing) {
@@ -126,8 +157,22 @@ public class Keyboard extends InputMethodService {
     super.onDestroy();
   }
 
+  public void onTrimMemory(int level) {
+    super.onTrimMemory(level);
+    if (level >= TRIM_MEMORY_RUNNING_LOW) {
+      clips.clear();
+      if (typed.isEmpty()) {
+        engine = null;
+        loaded = -1;
+      }
+      if (voice == null) unload.run();
+      if (ink == null) freeInk.run();
+    }
+  }
+
   void reset() {
     generation++;
+    ui.removeCallbacks(preheat);
     hold = false;
     if (!secure && taps > 0) Diary.log("键盘操作合计 " + taps + " 次");
     taps = 0;
@@ -289,6 +334,9 @@ public class Keyboard extends InputMethodService {
     }
     if (mode == 4) {
       ui.removeCallbacks(freeInk);
+      ui.removeCallbacks(preheat);
+      ui.removeCallbacks(unload);
+      unload.run();
       ink = new Ink(this);
       GradientDrawable paper = new GradientDrawable();
       paper.setColor(key);
@@ -521,11 +569,61 @@ public class Keyboard extends InputMethodService {
 
   void paste() {
     if (secure) return;
-    Diary.log("粘贴剪贴板");
-    ClipData clip = getSystemService(ClipboardManager.class).getPrimaryClip();
-    if (clip != null && clip.getItemCount() > 0 && clip.getItemAt(0).getText() != null)
-      commit(clip.getItemAt(0).getText().toString());
-    else status("暂无可用文字");
+    Diary.log("打开剪贴板");
+    if (opt("history") == 0) clips.clear();
+    try {
+      ClipData clip = getSystemService(ClipboardManager.class).getPrimaryClip();
+      String current =
+          clip != null && clip.getItemCount() > 0 && clip.getItemAt(0).getText() != null
+              ? clip.getItemAt(0).getText().toString()
+              : "";
+      boolean sensitive =
+          clip != null
+              && clip.getDescription().getExtras() != null
+              && clip.getDescription().getExtras().getBoolean("android.content.extra.IS_SENSITIVE");
+      if (!sensitive && !current.isEmpty() && current.length() <= 500 && opt("history") == 1) {
+        clips.remove(current);
+        clips.addFirst(current);
+        if (clips.size() > 8) clips.removeLast();
+        ui.removeCallbacks(clearClips);
+        ui.postDelayed(clearClips, 300000);
+      }
+      status(current.isEmpty() ? "暂无内容" : "");
+      if (!current.isEmpty()) {
+        choice(
+            "粘贴",
+            () -> {
+              commit(current);
+              status("已粘贴");
+            });
+        if (!sensitive && current.length() < 501)
+          choice(
+              "固定为短语",
+              () -> {
+                String before = prefs.getString("words", "你好\n谢谢\n稍后联系");
+                prefs.edit().putString("words", current.replace('\n', ' ') + "\n" + before).apply();
+                status("已固定");
+                Diary.log("固定短语");
+              });
+      }
+      if (!clips.isEmpty())
+        choice(
+            "清历史",
+            () -> {
+              clips.clear();
+              status("已清空临时记录");
+            });
+      for (String item : clips)
+        choice(
+            item.substring(0, Math.min(16, item.length())),
+            () -> {
+              commit(item);
+              status("已粘贴");
+            });
+    } catch (Exception e) {
+      Diary.error("剪贴板", e);
+      status("当前无法读取");
+    }
   }
 
   void phrases() {
@@ -601,6 +699,16 @@ public class Keyboard extends InputMethodService {
 
   void flush() {
     if (voice != null) voice.close(true);
+    if (mode == 0 && !typed.isEmpty() && !secure) {
+      for (String entry : prefs.getString("personal", "").split("\n")) {
+        String[] item = entry.trim().split(" +", 2);
+        if (item.length == 2 && item[0].equals(typed)) {
+          commit(item[1]);
+          typed = "";
+          break;
+        }
+      }
+    }
     while (!typed.isEmpty()) {
       List<String> hits =
           engine == null ? Collections.emptyList() : engine.find(typed, opt("fuzzy") == 1);
@@ -633,7 +741,7 @@ public class Keyboard extends InputMethodService {
   }
 
   void speak() {
-    if (secure || opt("service") == 2) {
+    if (secure || opt("disableSpeech") == 1) {
       status("语音已禁用");
       return;
     }
@@ -655,6 +763,7 @@ public class Keyboard extends InputMethodService {
     if (reader != null) worker.execute(reader::release);
     engine = null;
     loaded = -1;
+    ui.removeCallbacks(preheat);
     voice = new Dictation(this);
     layout();
     voice.start();

@@ -71,7 +71,7 @@ public class Home extends Activity {
                         return;
                       }
                       if (key.equals("route") && i != 0) {
-                        if (i != 2 && !p.contains("api0") && i != 3
+                        if (i == 1 && !p.contains("api0")
                             || i == 2 && !p.contains("api1")
                             || i == 3 && !p.contains("api0") && !p.contains("api1")) {
                           say("请先配置对应地域密钥");
@@ -230,6 +230,8 @@ public class Home extends Activity {
   public void onCreate(Bundle b) {
     super.onCreate(b);
     p = getSharedPreferences("prefs", 0);
+    if (!p.contains("disableSpeech"))
+      p.edit().putInt("disableSpeech", p.getInt("service", 0) == 2 ? 1 : 0).apply();
     Diary.log("进入言川首页");
     ScrollView scroll = new ScrollView(this);
     scroll.setBackground(
@@ -277,9 +279,12 @@ public class Home extends Activity {
     line("运行日记      复制 / 下载全部    ›", 16, () -> startActivity(new Intent(this, Journal.class)));
     section("语音输入");
     line("点语音开始，点完成结束，或长按语音松手结束。默认离线，不依赖手机语音服务。切换输入框会停止录音。", 14, null);
-    option("语音开关", "service", "开启", "开启（兼容旧设置）", "关闭");
+    option("语音开关", "disableSpeech", "开启", "关闭");
+    option("语音预热", "warm", "内存充足时提前加载", "关闭 · 优先省内存");
     option("识别语言", "language", "普通话", "英语", "粤语 · 增强包", "多语混合校准 · 增强包");
     option("听写方式", "listen", "连续听写", "停顿后结束");
+    option("拼音词库语音热词", "boost", "关闭", "增强本机中文识别");
+    option("连续数字", "digits", "保留原文", "转换三位及以上数字串");
     option("语音整理", "clean", "保留原话", "删起始语气词、补句号");
     option("语音指令", "commands", "关闭", "换行、分段、删除上一句");
     pack = line(Packs.ready(this) ? "增强包已安装" : "下载可选增强包    约 155 MB", 16, () -> install(null));
@@ -327,6 +332,7 @@ public class Home extends Activity {
     option("按键大小", "size", "标准", "大字", "紧凑");
     option("单手模式", "hand", "关闭", "靠左", "靠右");
     option("模糊拼音", "fuzzy", "关闭", "平翘舌兼容");
+    option("剪贴板历史", "history", "关闭", "点开时记住最近 8 条，5 分钟后清空");
     section("常用短语与个人词库");
     line("短语每行一条。个人词库请用「拼音 词语」格式，例如 yanchuan 言川。", 14, null);
     EditText words = new EditText(this);
@@ -362,7 +368,7 @@ public class Home extends Activity {
                     })
                 .setNegativeButton("取消", null)
                 .show());
-    line("仅在点击粘贴时读取剪贴板。无广告，不保存录音，不学习输入记录。可在运行日记关闭或清空诊断记录。", 14, null);
+    line("仅在点击剪贴板时读取内容。无广告，不保存录音，不学习输入记录。可在运行日记关闭或清空诊断记录。", 14, null);
     line("开源项目及许可", 15, () -> license("NOTICE.txt"));
     refresh();
   }

@@ -92,6 +92,12 @@ public class DeviceTest {
   @Test
   public void diaryAndKeystore() throws Exception {
     SharedPreferences sandbox = context.getSharedPreferences("test", 0);
+    assertEquals("手机号13800138000", Spoken.digits("手机号幺三八零零一三八零零零"));
+    assertNull(Cloud.open(context, sandbox));
+    Cloud cloud = new Cloud();
+    for (int i = 0; i < 48; i++) cloud.audio(new short[960], true);
+    assertTrue(cloud.ended);
+    assertEquals("", cloud.finish());
     Vault.save(sandbox, 0, "not-a-real-key", "");
     assertEquals("not-a-real-key", Vault.read(sandbox, 0, ""));
     Diary.error("测试", new IOException("not-a-real-key"));

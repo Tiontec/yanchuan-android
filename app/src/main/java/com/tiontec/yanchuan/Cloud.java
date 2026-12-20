@@ -39,6 +39,13 @@ final class Cloud {
         Diary.log("无网络 · 离线");
         return null;
       }
+      Diary.log(
+          "网络类型 "
+              + (n.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                  ? "VPN"
+                  : n.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                      ? "Wi-Fi"
+                      : n.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ? "移动网络" : "其他"));
       Cloud cloud = new Cloud();
       synchronized (cloud) {
         for (int i = 0; i < 2; i++) {

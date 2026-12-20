@@ -21,7 +21,6 @@ final class Dictation {
   volatile Cloud network;
   boolean composing, first = true, stopRequested;
   String draft = "";
-  int expectedEnd = -1;
 
   Dictation(Keyboard k) {
     ime = k;
@@ -76,6 +75,13 @@ final class Dictation {
       Diary.log("麦克风就绪 " + elapsed() + "ms · 16kHz");
       int zeros = 0, frame = 0;
       while (!stopped) {
+        if (paused) {
+          reader.stop();
+          while (paused && !stopped) SystemClock.sleep(50);
+          if (stopped) break;
+          reader.startRecording();
+          zeros = 0;
+        }
         short[] data = new short[960];
         int n = reader.read(data, 0, data.length);
         if (n <= 0) {
@@ -95,7 +101,8 @@ final class Dictation {
         }
         if (++frame % 2 == 0 && zeros < 85) {
           int level = peak;
-          post(() -> ime.meter(paused ? "已暂停" : network == null ? "本地" : network.route, level));
+          Cloud current = network;
+          post(() -> ime.meter(paused ? "已暂停" : current == null ? "本地" : current.route, level));
         }
         if (!frames.offer(n == data.length ? data : Arrays.copyOf(data, n))) {
           fault = "设备处理较慢，请切换普通话轻量模式";
@@ -173,6 +180,7 @@ final class Dictation {
         return;
       }
     }
+    if (ime.opt("digits") == 1) text = Spoken.digits(text);
     if (ime.opt("clean") == 1 && !text.trim().isEmpty()) {
       text = text.replaceFirst("^(嗯+|呃+)[，, ]*", "");
       if (!text.isEmpty() && !text.matches("(?s).*[。！？.!?]$")) text += lang == 1 ? "." : "。";
@@ -189,7 +197,7 @@ final class Dictation {
   }
 
   void stop() {
-    if (stopRequested) return;
+    if (stopRequested || cancelled) return;
     stopRequested = true;
     stopped = true;
     ime.status("正在校准…");
@@ -224,9 +232,11 @@ final class Dictation {
       if (cancelled) return;
       Diary.log("流式模型就绪 " + elapsed() + "ms");
       OnlineRecognizer rec = models.live;
+      String words = models.hotwords(ime, prefs);
       float[] memory = lang > 1 ? new float[16000 * 17] : null;
       int used = 0;
       int samples = 0;
+      boolean heard = false;
       String local = "", last = "";
       boolean auto = ime.opt("listen") == 1;
       while (!cancelled) {
@@ -236,12 +246,18 @@ final class Dictation {
         if (pcm == null && !finish) continue;
         if (stream == null) {
           if (finish) break;
-          stream = rec.createStream("");
+          stream = rec.createStream(words);
           network = Cloud.open(ime, prefs);
           if (cancelled) break;
         }
         if (!finish) {
           samples += pcm.length;
+          if (!heard)
+            for (short sample : pcm)
+              if (Math.abs((int) sample) > 210) {
+                heard = true;
+                break;
+              }
           if (network != null) network.audio(pcm, !local.isEmpty());
           float[] x = new float[pcm.length];
           for (int j = 0; j < x.length; j++) x[j] = pcm[j] / 32768f;
@@ -271,11 +287,7 @@ final class Dictation {
         network = null;
         if (cancelled) break;
         String result = cloud.isEmpty() ? local : cloud;
-        if (memory != null
-            && cloud.isEmpty()
-            && used > 4800
-            && !cancelled
-            && (!local.isEmpty() || lang == 2 || lang == 3)) {
+        if (memory != null && cloud.isEmpty() && used > 4800 && !cancelled && heard) {
           try {
             long t = elapsed();
             String second = models.refine(ime, Arrays.copyOf(memory, used));
@@ -295,6 +307,7 @@ final class Dictation {
         stream = null;
         used = 0;
         samples = 0;
+        heard = false;
         local = last = "";
         if (finish || auto && !output.isEmpty()) break;
       }

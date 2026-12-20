@@ -71,23 +71,35 @@ final class InkReader {
 
   // Split only at a clear line break. No pen-up segmentation of adjacent characters.
   static List<List<float[]>> lines(List<float[]> strokes, boolean vertical) {
+    // Cluster by vertical projection across the complete line, so a top dot
+    // followed by the body of one character does not become a separate row.
+    List<float[]> sorted = new ArrayList<>(strokes);
+    sorted.sort(Comparator.comparingDouble(line -> box(Collections.singletonList(line)).top));
     ArrayList<List<float[]>> rows = new ArrayList<>();
     List<float[]> row = new ArrayList<>();
-    for (float[] p : strokes) {
-      if (!row.isEmpty()) {
-        RectF a = box(row), b = box(Collections.singletonList(p));
-        float unit = Math.max(12, vertical ? a.width() : a.height());
-        boolean below = b.top > a.bottom + unit * (vertical ? .06f : .18f);
-        boolean nextLine =
-            b.top > a.bottom - unit * .06f && b.left < a.centerX() && a.width() > a.height() * 1.5;
-        if ((below || !vertical && nextLine) && rows.size() < 5) {
+    RectF total = box(strokes);
+    float gap = Math.max(6, vertical ? total.width() * .09f : total.height() * .09f);
+    float bottom = -Float.MAX_VALUE;
+    for (float[] path : sorted) {
+      RectF curr = box(Collections.singletonList(path));
+      if (!row.isEmpty() && curr.top > bottom + gap && rows.size() < 5) {
+        RectF previous = box(row);
+        boolean enough =
+            vertical
+                ? previous.height() > .38f * total.width()
+                : previous.height() > .22f * total.height()
+                    && total.height() - curr.top + total.top > .22f * total.height();
+        if (enough) {
           rows.add(row);
           row = new ArrayList<>();
         }
       }
-      row.add(p);
+      row.add(path);
+      bottom = Math.max(bottom, curr.bottom);
     }
     rows.add(row);
+    if (rows.size() == 1) return Collections.singletonList(strokes);
+    for (List<float[]> group : rows) group.sort(Comparator.comparingInt(strokes::indexOf));
     return rows;
   }
 
